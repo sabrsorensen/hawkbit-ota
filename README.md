@@ -4,7 +4,7 @@ A proof of concept for safe over-the-air (OTA) updates on a Raspberry Pi 4.
 
 - [Eclipse hawkBit](https://eclipse.dev/hawkbit/) hosts the updates and tracks which device runs what.
 - [SWUpdate](https://swupdate.org/) on the Pi downloads and installs updates from hawkBit.
-- [U-Boot](https://u-boot.org/) boots one of two system copies (A/B) and switches back automatically if an update won't boot.
+- [U-Boot](https://u-boot-project.org/) boots one of two system copies (A/B) and switches back automatically if an update won't boot.
 - [Buildroot](https://buildroot.org/) builds the whole system image.
 
 The Pi serves a small web page saying which image it runs ("Hello from Ford, version 1.0.1"), so you can see an update land.
