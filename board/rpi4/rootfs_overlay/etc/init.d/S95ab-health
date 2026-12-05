@@ -1,0 +1,45 @@
+#!/bin/sh
+# Decide whether a newly installed update is healthy, before SWUpdate starts
+# (S98) and reports the result to hawkBit.
+#
+# After an install, the U-Boot environment holds:
+#   upgrade_available=1  U-Boot counts boots in bootcount
+#   ustate=1             SWUpdate's "installed, not yet tested"
+#
+# Healthy: commit the update in one write. ustate=2 makes SWUpdate report
+#   success to hawkBit; upgrade_available=0 stops U-Boot counting boots.
+# Unhealthy: reboot. After 3 failed boots, U-Boot's altbootcmd switches back
+#   to the other slot and sets ustate=3, so SWUpdate reports failure.
+#
+# Replace healthy() with checks that matter for a real product.
+
+[ "$1" = start ] || exit 0
+[ "$(fw_printenv -n upgrade_available 2>/dev/null)" = 1 ] || exit 0
+
+healthy() {
+	ip -4 addr show eth0 | grep -q 'inet ' &&
+		wget -q -O - http://127.0.0.1/ 2>/dev/null | grep -q 'hawkBit OTA demo'
+}
+
+tries=0
+while [ "$tries" -lt 30 ]; do
+	if healthy; then
+		{
+			[ "$(fw_printenv -n ustate 2>/dev/null)" = 1 ] && echo "ustate=2"
+			echo "upgrade_available=0"
+			echo "bootcount=0"
+		} > /tmp/ab-commit
+		# fw_setenv -s needs name=value lines; it silently skips others.
+		fw_setenv -s /tmp/ab-commit
+		rm -f /tmp/ab-commit
+		echo "ab-health: update is healthy, committed"
+		logger -t ab-health "update is healthy, committed"
+		exit 0
+	fi
+	tries=$((tries + 1))
+	sleep 2
+done
+
+echo "ab-health: update failed its health check, rebooting"
+logger -t ab-health "update failed its health check, rebooting"
+reboot

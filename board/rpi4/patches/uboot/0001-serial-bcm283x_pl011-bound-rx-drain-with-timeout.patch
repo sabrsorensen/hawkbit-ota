@@ -1,0 +1,48 @@
+serial: bcm283x_pl011: bound RX drain with a timeout
+
+bcm283x_pl011_serial_setbrg() drains the RX FIFO after a mux switch
+with an unbounded `while (pl01x_serial_getc(dev) != -EAGAIN) ;` loop.
+On a Raspberry Pi 4 this runs during serial_init(), before console
+output is possible, so if RX (GPIO15) isn't being driven to a clean
+idle level at that instant - e.g. nothing connected to the pins, or a
+peer UART bridge whose TX line doesn't idle cleanly - the FIFO can
+appear perpetually non-empty and U-Boot hangs completely silently,
+with no serial or HDMI output whatsoever, well before the console is
+up enough to report anything.
+
+Bound the drain to 10ms so a noisy/floating RX line degrades to a
+skipped drain instead of an indefinite hang.
+
+--- a/drivers/serial/serial_bcm283x_pl011.c
++++ b/drivers/serial/serial_bcm283x_pl011.c
+@@ -4,6 +4,7 @@
+  */
+
+ #include <dm.h>
++#include <time.h>
+ #include <asm/gpio.h>
+ #include <dm/pinctrl.h>
+ #include <dm/platform_data/serial_pl01x.h>
+@@ -67,9 +68,20 @@
+
+ 	/*
+ 	 * We may have been muxed to a bogus line before. Drain the RX
+-	 * queue so we start at a clean slate.
++	 * queue so we start at a clean slate. Bounded by a timeout: if
++	 * RX isn't being driven to a clean idle level (e.g. nothing
++	 * connected, or a peer whose TX line doesn't idle cleanly), the
++	 * FIFO can appear perpetually non-empty and this would otherwise
++	 * spin forever before any console output is possible.
+ 	 */
+-	while (pl01x_serial_getc(dev) != -EAGAIN) ;
++	{
++		ulong start = get_timer(0);
++
++		while (pl01x_serial_getc(dev) != -EAGAIN) {
++			if (get_timer(start) > 10)
++				break;
++		}
++	}
+
+ 	return r;
+ }

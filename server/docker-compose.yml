@@ -1,0 +1,116 @@
+# hawkBit 1.0.4 with PostgreSQL and RabbitMQ, plus a web UI. Adapted from
+# the hawkBit project's Docker examples, and set up the same way as the
+# server this project was tested against.
+#
+#   cp .env.example .env   # choose the admin password
+#   docker compose up -d
+#
+# Ports:
+#   8081  device API (DDI): what the Raspberry Pi talks to
+#   8082  management API: what the UI and swu/deploy.sh talk to
+#   8084  web UI (sign in as admin)
+#
+# PostgreSQL and RabbitMQ keep simple default passwords because no port
+# reaches them from outside Docker. Everything uses plain HTTP, so put it
+# behind a TLS reverse proxy before exposing it beyond your home network.
+
+x-hawkbit-env: &hawkbit-env
+  PROFILES: postgresql
+  SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/hawkbit
+  SPRING_DATASOURCE_USERNAME: postgres
+  SPRING_DATASOURCE_PASSWORD: admin
+  SPRING_RABBITMQ_HOST: rabbitmq
+  SPRING_RABBITMQ_USERNAME: guest
+  SPRING_RABBITMQ_PASSWORD: guest
+
+x-hawkbit-depends: &hawkbit-depends
+  postgres:
+    condition: service_healthy
+  rabbitmq:
+    condition: service_started
+
+services:
+  postgres:
+    image: postgres:16.5
+    hostname: postgres
+    restart: always
+    environment:
+      POSTGRES_DB: hawkbit
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: admin
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -d hawkbit -U postgres"]
+      interval: 20s
+      retries: 10
+
+  rabbitmq:
+    # hawkBit 1.0.4 needs RabbitMQ 4. Version 3.13 rejects the queues hawkBit
+    # creates for its internal messages ("invalid arg 'x-queue-leader-locator'").
+    image: rabbitmq:4.4.1-management-alpine
+    hostname: rabbitmq
+    restart: always
+    environment:
+      RABBITMQ_DEFAULT_VHOST: /
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+
+  hawkbit-ddi:
+    image: hawkbit/hawkbit-ddi-server:1.0.4
+    restart: always
+    environment:
+      <<: *hawkbit-env
+      # Poll every 20 s instead of 5 min, for a faster demo. The minimum
+      # must be lower too, or hawkBit raises the interval back to it.
+      HAWKBIT_CONTROLLER_POLLINGTIME: "00:00:20"
+      HAWKBIT_CONTROLLER_MINPOLLINGTIME: "00:00:10"
+    ports:
+      - "8081:8081"
+    # Shared with hawkbit-mgmt: files uploaded there are downloaded from here.
+    volumes:
+      - artifactrepo:/app/artifactrepo
+    depends_on: *hawkbit-depends
+
+  # Device API over RabbitMQ. SWUpdate doesn't use it, but the tested
+  # server runs it.
+  hawkbit-dmf:
+    image: hawkbit/hawkbit-dmf-server:1.0.4
+    restart: always
+    environment: *hawkbit-env
+    depends_on: *hawkbit-depends
+
+  hawkbit-mgmt:
+    image: hawkbit/hawkbit-mgmt-server:1.0.4
+    restart: always
+    environment:
+      <<: *hawkbit-env
+      HAWKBIT_SECURITY_USER_ADMIN_TENANT: DEFAULT
+      # {noop} tells hawkBit the password is stored as plain text.
+      HAWKBIT_SECURITY_USER_ADMIN_PASSWORD: "{noop}${HAWKBIT_ADMIN_PASSWORD:?set in .env}"
+      HAWKBIT_SECURITY_USER_ADMIN_ROLES: TENANT_ADMIN
+      HAWKBIT_SERVER_REPOSITORY_IMPLICIT_TENANT_CREATE_ALLOWED: "true"
+    ports:
+      - "8082:8080"
+    volumes:
+      - artifactrepo:/app/artifactrepo
+    depends_on: *hawkbit-depends
+
+  hawkbit-ui:
+    # Needs Docker, not Podman: the image's nginx config looks up hawkbit-mgmt
+    # through Docker's built-in DNS server at 127.0.0.11. Podman's DNS server
+    # lives at a different address, so the UI can't reach the management API.
+    # Only a moving "latest" tag is published, so pin the digest.
+    # Pinned 2026-12-04 to the image built 2026-06-25.
+    image: ghcr.io/dogukanarat/hawkbit-ui@sha256:21e914d69569b532b14a4e5217c129ab5ca079d269c011ac9901aac495760bf3
+    restart: always
+    environment:
+      HAWKBIT_URL: http://hawkbit-mgmt:8080
+    ports:
+      - "8084:80"
+    depends_on:
+      - hawkbit-mgmt
+
+volumes:
+  postgres:
+  artifactrepo:

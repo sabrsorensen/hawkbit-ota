@@ -1,0 +1,7 @@
+/buildroot/
+/output/
+/out/
+/.direnv/
+/device.env
+/server/.env
+*.swu

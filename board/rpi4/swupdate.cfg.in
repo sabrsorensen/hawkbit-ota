@@ -1,0 +1,25 @@
+# SWUpdate settings. The @...@ values are filled in at build time by
+# board/rpi4/post-build.sh from device.env.
+# Full reference: https://sbabic.github.io/swupdate/swupdate.html
+
+globals :
+{
+    loglevel = 5;
+    syslog = true;
+};
+
+suricatta :
+{
+    url         = "@HAWKBIT_URL@";
+    tenant      = "@HAWKBIT_TENANT@";
+    id          = "@HAWKBIT_DEVICE_ID@";
+    targettoken = "@HAWKBIT_TARGET_TOKEN@";
+    usetokentodwl = true;
+    polldelay   = 20;
+    retry       = 4;
+    retrywait   = 200;
+    initial-report-resend-period = 30;
+    connection-timeout = 10;
+    max-download-speed = "10M";
+    enable      = true;
+};

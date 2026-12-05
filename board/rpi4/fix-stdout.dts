@@ -1,0 +1,13 @@
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "brcm,bcm2711";
+
+	fragment@0 {
+		target-path = "/chosen";
+		__overlay__ {
+			stdout-path = "serial1:115200n8";
+		};
+	};
+};
